@@ -43,6 +43,15 @@ export async function connectDB() {
   await db.collection("bookings").createIndex({ equipmentId: 1, startDate: -1 });
   await db.collection("payments").createIndex({ stripeSessionId: 1 }, { unique: true, sparse: true });
   await db.collection("reviews").createIndex({ createdAt: -1 });
+  await db.collection("reviews").createIndex({ equipmentId: 1, createdAt: -1 });
+  try {
+    await db.collection("reviews").createIndex(
+      { userEmail: 1, equipmentId: 1 },
+      { unique: true, sparse: true },
+    );
+  } catch {
+    // Existing demo data may predate the one-review-per-renter rule.
+  }
   console.log(`Connected to MongoDB database: ${dbName}`);
   return db;
 }

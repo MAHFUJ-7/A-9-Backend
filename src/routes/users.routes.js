@@ -5,6 +5,7 @@ import { verifyToken } from "../middlewares/verifyToken.js";
 import { verifyAdmin } from "../middlewares/verifyRole.js";
 import { toObjectId } from "../utils/objectId.js";
 import { serializeDoc } from "../utils/serialize.js";
+import { buildUserQuery } from "../utils/userQuery.js";
 
 const router = Router();
 
@@ -40,13 +41,34 @@ router.patch(
   }),
 );
 
+router.patch(
+  "/me/become-owner",
+  verifyToken,
+  asyncHandler(async (req, res) => {
+    const { users } = collections();
+    const user = await users.findOne({ email: req.user.email.toLowerCase() });
+    if (!user) return res.status(404).json({ message: "User not found" });
+    if (user.role === "owner" || user.role === "admin") {
+      return res.json(serializeDoc(user));
+    }
+
+    const result = await users.findOneAndUpdate(
+      { _id: user._id },
+      { $set: { role: "owner", updatedAt: new Date() } },
+      { returnDocument: "after" },
+    );
+    res.json(serializeDoc(result));
+  }),
+);
+
 router.get(
   "/",
   verifyToken,
   verifyAdmin,
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req, res) => {
     const { users } = collections();
-    const list = await users.find().sort({ createdAt: -1 }).toArray();
+    const filter = buildUserQuery(req.query);
+    const list = await users.find(filter).sort({ createdAt: -1 }).toArray();
     res.json(list.map(serializeDoc));
   }),
 );
