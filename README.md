@@ -1,0 +1,209 @@
+# RentForge API — Equipment Rental Backend
+
+Express 5 + MongoDB API for the RentForge equipment rental marketplace. It handles users and roles, equipment listings and moderation, bookings, favorites, reviews, analytics, Stripe Checkout and payment reconciliation.
+
+**Live API:** _add the production URL after deployment_  
+**Front end repository:** _add the front-end GitHub URL after deployment_  
+**Health check:** `GET /health`
+
+## Highlights
+
+- JWT bearer authentication with a shared secret issued by the Next.js auth bridge.
+- Role-based authorization through `verifyToken` and `verifyRole(...)` / `verifyRenter` / `verifyOwner` / `verifyAdmin`.
+- Roles are read from MongoDB on every request, so admin role changes and deletions apply immediately.
+- Equipment moderation (`pending → approved/rejected`) and owner-only management.
+- Booking lifecycle: `pending`, `confirmed`, `completed`, `cancelled`, with stock checks and one-time stock restoration.
+- Stripe Checkout session creation, server-calculated totals, success-page confirmation and a signature-verified webhook. Payment finalization is idempotent.
+- Owner and admin analytics: monthly earnings/bookings, status counts and role breakdowns.
+- Consistent `{ message }` error responses and a central error handler.
+
+## Tech stack
+
+Node.js, Express 5, MongoDB (official driver), JWT, Stripe, dotenv, cors, cookie-parser, node-cron. ES modules throughout.
+
+## Project structure
+
+```
+index.js                     server bootstrap + graceful connection
+src/
+├─ app.js                    express app, CORS, webhook ordering, route mounts
+├─ config/db.js              Mongo client, indexes and collection accessors
+├─ middlewares/
+│  ├─ verifyToken.js         JWT verification + DB-backed user lookup
+│  ├─ verifyRole.js          verifyRole, verifyRenter, verifyOwner, verifyAdmin
+│  ├─ optionalToken.js       optional auth for public/owner-aware reads
+│  └─ error.js               notFound + errorHandler
+├─ routes/                   auth, users, equipment, bookings, favorites,
+│                            payments, reviews, analytics
+└─ utils/                    asyncHandler, objectId, serialize, finalizePaidSession
+```
+
+## Local setup
+
+### 1. Prerequisites
+
+- Node.js 20+
+- MongoDB (Atlas or local)
+- Stripe test account (for paid bookings)
+
+### 2. Configure environment
+
+```bash
+cp .env.example .env
+```
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `PORT` | no | API port (default `5000`) |
+| `MONGODB_URI` | yes | MongoDB connection string |
+| `DB_NAME` | no | Database name (default `equipment-rental`) |
+| `JWT_SECRET` | yes | Must match the front end's `JWT_SECRET` |
+| `STRIPE_SECRET_KEY` | yes* | Stripe secret key (test or live) |
+| `STRIPE_WEBHOOK_SECRET` | yes* | Signing secret for the webhook endpoint |
+| `CLIENT_URL` | yes | Comma-separated allowed front-end origins |
+| `NODE_ENV` | no | `development` or `production` |
+
+\* Required for the payment flow. Browsing, favorites and booking management work without Stripe.
+
+### 3. Run
+
+```bash
+npm install
+npm run dev     # nodemon
+# or
+npm start       # production
+```
+
+Seed demo content from the front-end repository (`npm run seed`) so both apps share the same MongoDB database.
+
+## Environment and CORS notes
+
+- Set `CLIENT_URL` to the exact deployed front-end origin(s), e.g. `https://rentforge.vercel.app`. Multiple origins can be comma-separated. Requests without an origin (server-to-server, health checks, Stripe webhooks) are allowed.
+- The Stripe webhook is mounted **before** `express.json()` so the raw body is preserved for signature verification.
+- Never commit `.env`. `.env.example` documents every key.
+
+## API reference
+
+All protected routes expect `Authorization: Bearer <jwt>`.
+
+### Auth
+
+| Method | Path | Access | Description |
+| --- | --- | --- | --- |
+| GET | `/api/auth/me` | any signed-in user | Current user from MongoDB |
+
+### Users
+
+| Method | Path | Access | Description |
+| --- | --- | --- | --- |
+| GET | `/api/users/me` | signed-in | Profile |
+| PATCH | `/api/users/me` | signed-in | Update name, image, phone, address |
+| GET | `/api/users` | admin | List users with search |
+| PATCH | `/api/users/:id/role` | admin | Change role (`customer`/`owner`/`admin`) |
+| DELETE | `/api/users/:id` | admin | Delete a user (admin accounts are protected) |
+
+### Equipment
+
+| Method | Path | Access | Description |
+| --- | --- | --- | --- |
+| GET | `/api/equipment` | public | Search/filter/sort/paginate approved listings |
+| GET | `/api/equipment/featured` | public | Six featured approved listings |
+| GET | `/api/equipment/categories` | public | Category counts |
+| GET | `/api/equipment/mine` | owner | Owner's listings |
+| GET | `/api/equipment/admin/all` | admin | Every listing, any status |
+| GET | `/api/equipment/:id` | optional auth | Details; owners/admins can view unapproved listings |
+| POST | `/api/equipment` | owner | Create a listing (enters `pending`) |
+| PATCH | `/api/equipment/:id` | owner/admin | Update listing |
+| PATCH | `/api/equipment/:id/status` | admin | Approve/reject |
+| DELETE | `/api/equipment/:id` | owner/admin | Delete listing |
+
+Query parameters for `GET /api/equipment`: `search`, `category`, `rentalType`, `availability`, `sort`, `page`, `limit`. Sorting includes newest, price ascending/descending and name.
+
+### Bookings
+
+| Method | Path | Access | Description |
+| --- | --- | --- | --- |
+| GET | `/api/bookings/my` | customer | Current customer's rentals |
+| GET | `/api/bookings/owner` | owner | Bookings for the owner's equipment |
+| GET | `/api/bookings/admin/all` | admin | All bookings |
+| GET | `/api/bookings/:id` | participant/admin | Booking details |
+| PATCH | `/api/bookings/:id/status` | owner/admin | Confirm, complete or cancel (customers may cancel their own pending booking) |
+| DELETE | `/api/bookings/:id` | admin | Delete a booking |
+
+Bookings are created by `POST /api/payments/create-checkout-session` so that inventory, totals and the Stripe session are always created together.
+
+Cancelling an unpaid booking restores stock; paid cancellations restore stock once (`stockRestored`).
+
+### Favorites
+
+| Method | Path | Access | Description |
+| --- | --- | --- | --- |
+| GET | `/api/favorites` | customer | Saved equipment with joined equipment docs |
+| POST | `/api/favorites` | customer | Save equipment (`{ equipmentId }`) |
+| DELETE | `/api/favorites/:equipmentId` | customer | Remove favorite |
+
+### Payments
+
+| Method | Path | Access | Description |
+| --- | --- | --- | --- |
+| POST | `/api/payments/create-checkout-session` | customer | Create Stripe Checkout for a booking |
+| POST | `/api/payments/confirm` | customer | Confirm a session after redirect |
+| POST | `/api/payments/webhook` | Stripe signature | `checkout.session.completed` reconciliation |
+
+The checkout success URL is `/payment/success?session_id={CHECKOUT_SESSION_ID}&booking_id=<id>`; the cancel URL returns to the equipment page. Totals are computed on the server from the equipment rate and rental units. A shared `finalizePaidSession` helper ensures a booking is paid and stock decremented only once, even if both the success page and webhook fire.
+
+### Reviews
+
+| Method | Path | Access | Description |
+| --- | --- | --- | --- |
+| GET | `/api/reviews` | public | Published reviews for the home page |
+| POST | `/api/reviews` | customer | Submit a review (optional `equipmentId`) |
+
+### Analytics
+
+| Method | Path | Access | Description |
+| --- | --- | --- | --- |
+| GET | `/api/analytics/admin` | admin | Revenue, users, equipment, bookings, monthly trend, role split |
+| GET | `/api/analytics/owner` | owner | Owner earnings/bookings, listings, pending requests, monthly trend |
+
+## Data model
+
+| Collection | Key fields |
+| --- | --- |
+| `users` | Better Auth fields + `role`, `phone`, `address` |
+| `equipment` | owner snapshot, name, category, location, rates, `rentalType`, `quantity`, `status`, terms |
+| `bookings` | customer/owner snapshots, dates, `rentalUnits`, `totalAmount`, `paymentStatus`, `bookingStatus`, `stockRestored` |
+| `payments` | booking/session ids, amount, currency, `status`, `paidAt` |
+| `favorites` | `userEmail`, `equipmentId` |
+| `reviews` | name, role, rating, comment, avatar |
+
+**Statuses:** equipment `pending` / `approved` / `rejected`; bookings `pending` / `confirmed` / `completed` / `cancelled`; payments `unpaid` / `paid`; rental types `daily` / `weekly` / `monthly`.
+
+## Stripe webhook setup
+
+Local:
+
+```bash
+stripe listen --forward-to localhost:5000/api/payments/webhook
+```
+
+Production:
+
+1. Add the endpoint `https://<api-domain>/api/payments/webhook` in the Stripe dashboard.
+2. Subscribe to `checkout.session.completed`.
+3. Copy the signing secret into `STRIPE_WEBHOOK_SECRET` and redeploy.
+
+## Deployment
+
+1. Deploy to Render/Railway/Fly.io with Node 20+.
+2. Set every environment variable listed above; use `NODE_ENV=production`.
+3. Set `CLIENT_URL` to the deployed front-end origin (comma-separate multiple origins).
+4. Configure the Stripe webhook and restart.
+5. Confirm `GET /health` responds and the front end can reach the API without CORS errors.
+
+## Security notes
+
+- JWT payloads are short-lived (1 day) and issued only by the Next.js auth bridge.
+- Express re-reads the user and role from MongoDB on every request, so revoked or changed roles stop working immediately.
+- Webhook events are signature-verified; JSON body parsing is intentionally skipped for that route.
+- Admin deletion refuses to remove admin accounts; owners cannot book or manage other owners' listings.
