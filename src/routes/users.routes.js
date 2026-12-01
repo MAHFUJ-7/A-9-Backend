@@ -79,4 +79,27 @@ router.patch(
   }),
 );
 
+router.delete(
+  "/:id",
+  verifyToken,
+  verifyAdmin,
+  asyncHandler(async (req, res) => {
+    const id = toObjectId(req.params.id);
+    if (!id) return res.status(400).json({ message: "Invalid user id" });
+
+    const { users } = collections();
+    const target = await users.findOne({ _id: id });
+    if (!target) return res.status(404).json({ message: "User not found" });
+    if (target.email === req.user.email) {
+      return res.status(400).json({ message: "You cannot delete your own account" });
+    }
+    if (target.role === "admin") {
+      return res.status(400).json({ message: "Admin accounts must be demoted before deletion" });
+    }
+
+    await users.deleteOne({ _id: id });
+    res.json({ ok: true });
+  }),
+);
+
 export default router;
