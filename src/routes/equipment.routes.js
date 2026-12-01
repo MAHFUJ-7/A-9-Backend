@@ -3,6 +3,7 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 import { collections } from "../config/db.js";
 import { verifyToken } from "../middlewares/verifyToken.js";
 import { verifyAdmin, verifyOwner } from "../middlewares/verifyRole.js";
+import { optionalToken } from "../middlewares/optionalToken.js";
 import { toObjectId } from "../utils/objectId.js";
 import { serializeDoc } from "../utils/serialize.js";
 
@@ -84,6 +85,27 @@ router.get(
 );
 
 router.get(
+  "/categories",
+  asyncHandler(async (_req, res) => {
+    const { equipment } = collections();
+    const items = await equipment
+      .aggregate([
+        { $match: { status: "approved" } },
+        {
+          $group: {
+            _id: "$category",
+            count: { $sum: 1 },
+            minPrice: { $min: "$price" },
+          },
+        },
+        { $sort: { count: -1 } },
+      ])
+      .toArray();
+    res.json(items.map((item) => ({ category: item._id, count: item.count, minPrice: item.minPrice })));
+  }),
+);
+
+router.get(
   "/mine",
   verifyToken,
   verifyOwner,
@@ -110,12 +132,19 @@ router.get(
 
 router.get(
   "/:id",
+  optionalToken,
   asyncHandler(async (req, res) => {
     const id = toObjectId(req.params.id);
     if (!id) return res.status(400).json({ message: "Invalid equipment id" });
     const { equipment } = collections();
     const item = await equipment.findOne({ _id: id });
     if (!item) return res.status(404).json({ message: "Equipment not found" });
+
+    const isOwner = req.user?.email && item.ownerEmail === req.user.email.toLowerCase();
+    const isAdmin = req.user?.role === "admin";
+    if (item.status !== "approved" && !isOwner && !isAdmin) {
+      return res.status(404).json({ message: "Equipment not found" });
+    }
     res.json(serializeDoc(item));
   }),
 );
@@ -186,10 +215,28 @@ router.patch(
     for (const field of allowed) {
       if (body[field] !== undefined) updates[field] = body[field];
     }
-    if (updates.price !== undefined) updates.price = Number(updates.price);
-    if (updates.quantity !== undefined) updates.quantity = Number(updates.quantity);
+
+    if (updates.price !== undefined) {
+      updates.price = Number(updates.price);
+      if (!Number.isFinite(updates.price) || updates.price < 0) {
+        return res.status(400).json({ message: "Price must be a positive number" });
+      }
+    }
+    if (updates.quantity !== undefined) {
+      updates.quantity = Number(updates.quantity);
+      if (!Number.isInteger(updates.quantity) || updates.quantity < 0) {
+        return res.status(400).json({ message: "Quantity must be a whole number" });
+      }
+    }
+    if (updates.rentalType !== undefined && !["daily", "weekly", "monthly"].includes(updates.rentalType)) {
+      return res.status(400).json({ message: "Invalid rental type" });
+    }
+
     if (isAdmin && body.status && ["pending", "approved", "rejected"].includes(body.status)) {
       updates.status = body.status;
+    }
+    if (!isAdmin && isOwner && existing.status === "rejected") {
+      updates.status = "pending";
     }
 
     const result = await equipment.findOneAndUpdate(
