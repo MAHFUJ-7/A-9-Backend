@@ -129,7 +129,7 @@ router.post(
         customerEmail: req.user.email.toLowerCase(),
       },
       success_url: `${clientUrl}/payment/success?session_id={CHECKOUT_SESSION_ID}&booking_id=${bookingId}`,
-      cancel_url: `${clientUrl}/equipment/${oid.toString()}?payment=cancelled`,
+      cancel_url: `${clientUrl}/payment/cancelled?booking_id=${bookingId}`,
     });
 
     await bookings.updateOne(
