@@ -35,7 +35,7 @@ src/
 │  └─ error.js               notFound + errorHandler
 ├─ routes/                   auth, users, equipment, bookings, favorites,
 │                            payments, reviews, analytics
-└─ utils/                    asyncHandler, objectId, serialize, finalizePaidSession
+└─ utils/                    asyncHandler, objectId, serialize, equipmentQuery, finalizePaidSession
 ```
 
 ## Local setup
@@ -99,6 +99,7 @@ All protected routes expect `Authorization: Bearer <jwt>`.
 | GET | `/api/users/me` | signed-in | Profile |
 | PATCH | `/api/users/me` | signed-in | Update name, image, phone, address |
 | GET | `/api/users` | admin | List users with search |
+| PATCH | `/api/users/me/become-owner` | signed-in customer | Enable owner tools (promotes `customer` → `owner`) |
 | PATCH | `/api/users/:id/role` | admin | Change role (`customer`/`owner`/`admin`) |
 | DELETE | `/api/users/:id` | admin | Delete a user (admin accounts are protected) |
 
@@ -117,7 +118,7 @@ All protected routes expect `Authorization: Bearer <jwt>`.
 | PATCH | `/api/equipment/:id/status` | admin | Approve/reject |
 | DELETE | `/api/equipment/:id` | owner/admin | Delete listing |
 
-Query parameters for `GET /api/equipment`: `search`, `category`, `rentalType`, `availability`, `sort`, `page`, `limit`. Sorting includes newest, price ascending/descending and name.
+Query parameters for `GET /api/equipment`: `search`, `category`, `rentalType`, `availability`, `sort`, `page`, `limit`. Sorting includes newest, price ascending/descending and name A–Z / Z–A. Search terms are regex-escaped before matching.
 
 ### Bookings
 
@@ -157,7 +158,8 @@ The checkout success URL is `/payment/success?session_id={CHECKOUT_SESSION_ID}&b
 | Method | Path | Access | Description |
 | --- | --- | --- | --- |
 | GET | `/api/reviews` | public | Published reviews for the home page |
-| POST | `/api/reviews` | customer | Submit a review (optional `equipmentId`) |
+| GET | `/api/reviews/equipment/:equipmentId` | optional auth | Reviews + average for a listing; `canReview` tells the client whether the signed-in renter may add one |
+| POST | `/api/reviews` | customer | Publish a review after a completed rental (one per equipment) |
 
 ### Analytics
 
@@ -175,9 +177,11 @@ The checkout success URL is `/payment/success?session_id={CHECKOUT_SESSION_ID}&b
 | `bookings` | customer/owner snapshots, dates, `rentalUnits`, `totalAmount`, `paymentStatus`, `bookingStatus`, `stockRestored` |
 | `payments` | booking/session ids, amount, currency, `status`, `paidAt` |
 | `favorites` | `userEmail`, `equipmentId` |
-| `reviews` | name, role, rating, comment, avatar |
+| `reviews` | name, role, rating, comment, avatar, `userEmail`, optional `equipmentId`/`ownerEmail` |
 
 **Statuses:** equipment `pending` / `approved` / `rejected`; bookings `pending` / `confirmed` / `completed` / `cancelled`; payments `unpaid` / `paid`; rental types `daily` / `weekly` / `monthly`.
+
+Equipment reviews are only accepted from a renter with a `completed` booking for that listing, and only once per listing. They are stored in the same `reviews` collection as the seeded home-page testimonials (`status: "published"`).
 
 ## Stripe webhook setup
 

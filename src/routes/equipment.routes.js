@@ -6,43 +6,9 @@ import { verifyAdmin, verifyOwner } from "../middlewares/verifyRole.js";
 import { optionalToken } from "../middlewares/optionalToken.js";
 import { toObjectId } from "../utils/objectId.js";
 import { serializeDoc } from "../utils/serialize.js";
+import { buildEquipmentQuery, buildSort } from "../utils/equipmentQuery.js";
 
 const router = Router();
-
-function buildEquipmentQuery(query) {
-  const filter = {};
-  if (query.status) filter.status = query.status;
-  if (query.category) filter.category = query.category;
-  if (query.rentalType) filter.rentalType = query.rentalType;
-  if (query.ownerEmail) filter.ownerEmail = String(query.ownerEmail).toLowerCase();
-
-  if (query.availability === "available") filter.quantity = { $gt: 0 };
-  if (query.availability === "unavailable") filter.quantity = { $lte: 0 };
-
-  const minPrice = Number(query.minPrice);
-  const maxPrice = Number(query.maxPrice);
-  if (!Number.isNaN(minPrice) || !Number.isNaN(maxPrice)) {
-    filter.price = {};
-    if (!Number.isNaN(minPrice)) filter.price.$gte = minPrice;
-    if (!Number.isNaN(maxPrice)) filter.price.$lte = maxPrice;
-  }
-
-  const search = String(query.search || "").trim();
-  if (search) {
-    filter.$or = [
-      { name: { $regex: search, $options: "i" } },
-      { category: { $regex: search, $options: "i" } },
-      { location: { $regex: search, $options: "i" } },
-    ];
-  }
-  return filter;
-}
-
-function buildSort(sort) {
-  if (sort === "price_asc") return { price: 1, createdAt: -1 };
-  if (sort === "price_desc") return { price: -1, createdAt: -1 };
-  return { createdAt: -1 };
-}
 
 router.get(
   "/",
@@ -183,8 +149,8 @@ router.post(
       status: "pending",
       ownerEmail: req.user.email.toLowerCase(),
       ownerName: req.user.name || body.ownerName || "",
-      ownerImage: body.ownerImage || "",
-      ownerId: body.ownerId || null,
+      ownerImage: req.user.image || body.ownerImage || "",
+      ownerId: req.user.uid || body.ownerId || null,
       createdAt: new Date(),
       updatedAt: new Date(),
     };

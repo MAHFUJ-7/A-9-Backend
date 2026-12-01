@@ -12,7 +12,10 @@ export async function optionalToken(req, _res, next) {
   if (!token) return next();
 
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const decoded = jwt.verify(token, process.env.JWT_SECRET, {
+      issuer: process.env.JWT_ISSUER || "rentforge:auth",
+      audience: process.env.JWT_AUDIENCE || "rentforge:api",
+    });
     const email = String(decoded.email || "").trim().toLowerCase();
     if (!email) return next();
 
