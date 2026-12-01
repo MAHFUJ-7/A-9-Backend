@@ -11,6 +11,8 @@ import paymentRoutes, { stripeWebhook } from "./routes/payments.routes.js";
 import reviewRoutes from "./routes/reviews.routes.js";
 import analyticsRoutes from "./routes/analytics.routes.js";
 import { notFound, errorHandler } from "./middlewares/error.js";
+import { requestLogger } from "./middlewares/requestLogger.js";
+import { connectDB, getDB } from "./config/db.js";
 
 const app = express();
 
@@ -31,6 +33,8 @@ app.use(
   }),
 );
 
+app.use(requestLogger);
+
 app.post(
   "/api/payments/webhook",
   express.raw({ type: "application/json" }),
@@ -44,8 +48,18 @@ app.get("/", (_req, res) => {
   res.json({ ok: true, message: "Equipment Rental Platform API" });
 });
 
-app.get("/health", (_req, res) => {
-  res.json({ ok: true });
+app.get("/health", async (_req, res) => {
+  try {
+    await connectDB();
+    await getDB().command({ ping: 1 });
+    res.json({
+      ok: true,
+      database: "connected",
+      uptime: Math.round(process.uptime()),
+    });
+  } catch {
+    res.status(503).json({ ok: false, database: "unavailable" });
+  }
 });
 
 app.use("/api/auth", authRoutes);

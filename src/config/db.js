@@ -8,6 +8,7 @@ if (!uri) {
 }
 
 const client = new MongoClient(uri || "mongodb://localhost:27017", {
+  serverSelectionTimeoutMS: 8000,
   serverApi: {
     version: ServerApiVersion.v1,
     strict: false,
@@ -21,9 +22,27 @@ export async function connectDB() {
   if (db) return db;
   await client.connect();
   db = client.db(dbName);
-  await db.collection("users").createIndex({ email: 1 }, { unique: true });
-  await db.collection("favorites").createIndex({ userId: 1, equipmentId: 1 }, { unique: true });
+  // Better Auth owns the users collection indexes (it creates a unique email
+  // index during setup), so the API must not add a competing index here.
+  const favorites = db.collection("favorites");
+  // Earlier builds indexed favorites by `userId` while the API stores
+  // `userEmail`. Drop that index so it cannot block multiple users from
+  // saving the same piece of equipment.
+  try {
+    await favorites.dropIndex("userId_1_equipmentId_1");
+  } catch {
+    // The legacy index does not exist on fresh databases.
+  }
+  await favorites.createIndex({ userEmail: 1, equipmentId: 1 }, { unique: true });
+  await favorites.createIndex({ userEmail: 1, createdAt: -1 });
   await db.collection("equipment").createIndex({ name: "text", category: "text", location: "text" });
+  await db.collection("equipment").createIndex({ status: 1, createdAt: -1 });
+  await db.collection("equipment").createIndex({ ownerEmail: 1, createdAt: -1 });
+  await db.collection("bookings").createIndex({ customerEmail: 1, createdAt: -1 });
+  await db.collection("bookings").createIndex({ ownerEmail: 1, createdAt: -1 });
+  await db.collection("bookings").createIndex({ equipmentId: 1, startDate: -1 });
+  await db.collection("payments").createIndex({ stripeSessionId: 1 }, { unique: true, sparse: true });
+  await db.collection("reviews").createIndex({ createdAt: -1 });
   console.log(`Connected to MongoDB database: ${dbName}`);
   return db;
 }
