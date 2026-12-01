@@ -17,7 +17,10 @@ export async function verifyToken(req, res, next) {
 
   let decoded;
   try {
-    decoded = jwt.verify(token, process.env.JWT_SECRET);
+    decoded = jwt.verify(token, process.env.JWT_SECRET, {
+      issuer: process.env.JWT_ISSUER || "rentforge:auth",
+      audience: process.env.JWT_AUDIENCE || "rentforge:api",
+    });
   } catch {
     return res.status(401).json({ message: "Unauthorized: invalid or expired token" });
   }
