@@ -24,10 +24,13 @@ const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:3000")
 app.use(
   cors({
     origin(origin, callback) {
+      // Same-origin, server-to-server and webhook calls arrive without an
+      // Origin header, so they are always allowed. Unknown browser origins get
+      // no CORS headers (the browser blocks the response) instead of a 500.
       if (!origin || allowedOrigins.includes(origin)) {
         return callback(null, true);
       }
-      return callback(new Error(`CORS blocked for origin: ${origin}`));
+      return callback(null, false);
     },
     credentials: true,
   }),

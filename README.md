@@ -79,6 +79,7 @@ Seed demo content from the front-end repository (`npm run seed`) so both apps sh
 ## Environment and CORS notes
 
 - Set `CLIENT_URL` to the exact deployed front-end origin(s), e.g. `https://rentforge.vercel.app`. Multiple origins can be comma-separated. Requests without an origin (server-to-server, health checks, Stripe webhooks) are allowed.
+- Browser requests from an origin that is **not** listed receive no CORS headers, so the browser blocks them while the API still answers normally (no 500s, no log noise).
 - The Stripe webhook is mounted **before** `express.json()` so the raw body is preserved for signature verification.
 - Never commit `.env`. `.env.example` documents every key.
 
