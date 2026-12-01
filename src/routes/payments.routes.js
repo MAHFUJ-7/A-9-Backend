@@ -6,6 +6,7 @@ import { verifyToken } from "../middlewares/verifyToken.js";
 import { verifyRenter } from "../middlewares/verifyRole.js";
 import { toObjectId } from "../utils/objectId.js";
 import { serializeDoc } from "../utils/serialize.js";
+import { finalizePaidSession } from "../utils/finalizePaidSession.js";
 
 const router = Router();
 
@@ -37,26 +38,41 @@ router.post(
   verifyRenter,
   asyncHandler(async (req, res) => {
     const stripe = getStripe();
-    const { equipmentId, startDate, endDate, quantity, contactNumber, deliveryAddress, notes } = req.body || {};
+    const { equipmentId, startDate, endDate, quantity, contactNumber, deliveryAddress, notes } =
+      req.body || {};
     const oid = toObjectId(equipmentId);
     if (!oid) return res.status(400).json({ message: "Invalid equipment id" });
 
     const qty = Number(quantity);
-    if (!Number.isInteger(qty) || qty < 1) return res.status(400).json({ message: "Invalid quantity" });
-    if (!startDate || !endDate) return res.status(400).json({ message: "Start and end dates are required" });
-    if (!contactNumber || !deliveryAddress) return res.status(400).json({ message: "Contact number and delivery address are required" });
+    if (!Number.isInteger(qty) || qty < 1) {
+      return res.status(400).json({ message: "Quantity must be at least 1" });
+    }
+    if (!startDate || !endDate) {
+      return res.status(400).json({ message: "Start and end dates are required" });
+    }
+    if (!contactNumber || !deliveryAddress) {
+      return res.status(400).json({ message: "Contact number and delivery address are required" });
+    }
 
     const { equipment, bookings } = collections();
     const item = await equipment.findOne({ _id: oid });
     if (!item) return res.status(404).json({ message: "Equipment not found" });
-    if (item.status !== "approved") return res.status(400).json({ message: "Equipment is not approved for rent" });
-    if (item.quantity < qty) return res.status(400).json({ message: "Requested quantity is not available" });
+    if (item.status !== "approved") {
+      return res.status(400).json({ message: "Equipment is not approved for rent" });
+    }
+    if (item.quantity < qty) {
+      return res.status(400).json({ message: "Requested quantity is not available" });
+    }
 
     const units = rentalUnits(startDate, endDate, item.rentalType);
-    if (units <= 0) return res.status(400).json({ message: "End date must be after start date" });
+    if (units <= 0) {
+      return res.status(400).json({ message: "End date must be after start date" });
+    }
 
     const totalAmount = Number((item.price * units * qty).toFixed(2));
-    if (totalAmount <= 0) return res.status(400).json({ message: "Invalid total amount" });
+    if (totalAmount <= 0) {
+      return res.status(400).json({ message: "Invalid total amount" });
+    }
 
     const bookingDoc = {
       equipmentId: oid.toString(),
@@ -88,7 +104,7 @@ router.post(
     const insert = await bookings.insertOne(bookingDoc);
     const bookingId = insert.insertedId.toString();
 
-    const clientUrl = process.env.CLIENT_URL || "http://localhost:3000";
+    const clientUrl = (process.env.CLIENT_URL || "http://localhost:3000").split(",")[0].trim();
     const session = await stripe.checkout.sessions.create({
       mode: "payment",
       payment_method_types: ["card"],
@@ -138,62 +154,59 @@ router.post(
       return res.status(400).json({ message: "Payment not completed" });
     }
 
-    const bookingId = session.metadata?.bookingId;
-    const oid = toObjectId(bookingId);
+    const oid = toObjectId(session.metadata?.bookingId);
     if (!oid) return res.status(400).json({ message: "Invalid booking reference" });
 
-    const { bookings, payments, equipment } = collections();
+    const { bookings } = collections();
     const booking = await bookings.findOne({ _id: oid });
     if (!booking) return res.status(404).json({ message: "Booking not found" });
 
-    if (booking.customerEmail !== req.user.email.toLowerCase() && req.user.role !== "admin") {
+    const isCustomer = booking.customerEmail === req.user.email.toLowerCase();
+    if (!isCustomer && req.user.role !== "admin") {
       return res.status(403).json({ message: "Forbidden" });
     }
 
-    if (booking.paymentStatus === "paid") {
-      return res.json({ ok: true, booking: serializeDoc(booking), alreadyProcessed: true });
-    }
-
-    await bookings.updateOne(
-      { _id: oid },
-      {
-        $set: {
-          paymentStatus: "paid",
-          bookingStatus: "confirmed",
-          stripeSessionId: session.id,
-          stripePaymentIntentId: session.payment_intent,
-          updatedAt: new Date(),
-        },
-      },
-    );
-
-    await payments.updateOne(
-      { stripeSessionId: session.id },
-      {
-        $set: {
-          bookingId: oid.toString(),
-          stripeSessionId: session.id,
-          stripePaymentIntentId: session.payment_intent || null,
-          customerEmail: booking.customerEmail,
-          ownerEmail: booking.ownerEmail,
-          equipmentId: booking.equipmentId,
-          amount: booking.totalAmount,
-          currency: booking.currency || "usd",
-          status: "paid",
-          createdAt: new Date(),
-        },
-      },
-      { upsert: true },
-    );
-
-    await equipment.updateOne(
-      { _id: toObjectId(booking.equipmentId), quantity: { $gte: booking.quantity } },
-      { $inc: { quantity: -booking.quantity }, $set: { updatedAt: new Date() } },
-    );
-
-    const updated = await bookings.findOne({ _id: oid });
-    res.json({ ok: true, booking: serializeDoc(updated) });
+    const result = await finalizePaidSession(session);
+    if (!result.ok) return res.status(400).json({ message: result.reason });
+    res.json(result);
   }),
 );
+
+/**
+ * Stripe webhook. Mounted in app.js before express.json() so the raw body is
+ * available for signature verification.
+ */
+export async function stripeWebhook(req, res) {
+  let event;
+  try {
+    const stripe = getStripe();
+    const secret = process.env.STRIPE_WEBHOOK_SECRET;
+
+    if (secret) {
+      const signature = req.headers["stripe-signature"];
+      event = stripe.webhooks.constructEvent(req.body, signature, secret);
+    } else if (process.env.NODE_ENV !== "production") {
+      event = JSON.parse(req.body.toString("utf8"));
+    } else {
+      return res.status(500).json({ message: "Stripe webhook secret is not configured" });
+    }
+  } catch (error) {
+    return res.status(400).json({ message: `Webhook error: ${error.message}` });
+  }
+
+  try {
+    if (
+      event.type === "checkout.session.completed" ||
+      event.type === "checkout.session.async_payment_succeeded"
+    ) {
+      const result = await finalizePaidSession(event.data.object);
+      if (!result.ok) console.warn("Stripe webhook could not finalize booking:", result.reason);
+    }
+    res.json({ received: true });
+  } catch (error) {
+    console.error("Stripe webhook handling failed:", error);
+    res.status(500).json({ message: "Webhook handler failed" });
+  }
+}
 
 export default router;

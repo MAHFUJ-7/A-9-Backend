@@ -7,7 +7,7 @@ import userRoutes from "./routes/users.routes.js";
 import equipmentRoutes from "./routes/equipment.routes.js";
 import bookingRoutes from "./routes/bookings.routes.js";
 import favoriteRoutes from "./routes/favorites.routes.js";
-import paymentRoutes from "./routes/payments.routes.js";
+import paymentRoutes, { stripeWebhook } from "./routes/payments.routes.js";
 import reviewRoutes from "./routes/reviews.routes.js";
 import analyticsRoutes from "./routes/analytics.routes.js";
 import { notFound, errorHandler } from "./middlewares/error.js";
@@ -34,10 +34,10 @@ app.use(
 app.post(
   "/api/payments/webhook",
   express.raw({ type: "application/json" }),
-  (req, res, next) => next(),
+  stripeWebhook,
 );
 
-app.use(express.json());
+app.use(express.json({ limit: "2mb" }));
 app.use(cookieParser());
 
 app.get("/", (_req, res) => {
