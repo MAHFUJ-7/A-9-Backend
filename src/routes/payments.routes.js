@@ -12,7 +12,11 @@ const router = Router();
 
 function getStripe() {
   const key = process.env.STRIPE_SECRET_KEY;
-  if (!key) throw new Error("STRIPE_SECRET_KEY is not configured");
+  if (!key) {
+    const error = new Error("Payments are not configured on this server");
+    error.status = 503;
+    throw error;
+  }
   return new Stripe(key);
 }
 
@@ -37,7 +41,6 @@ router.post(
   verifyToken,
   verifyRenter,
   asyncHandler(async (req, res) => {
-    const stripe = getStripe();
     const { equipmentId, startDate, endDate, quantity, contactNumber, deliveryAddress, notes } =
       req.body || {};
     const oid = toObjectId(equipmentId);
@@ -68,6 +71,10 @@ router.post(
     if (units <= 0) {
       return res.status(400).json({ message: "End date must be after start date" });
     }
+
+    // Validated before touching Stripe so a misconfigured key cannot turn a
+    // user input error into a confusing 500.
+    const stripe = getStripe();
 
     const totalAmount = Number((item.price * units * qty).toFixed(2));
     if (totalAmount <= 0) {
