@@ -19,7 +19,7 @@ Express 5 + MongoDB API for the RentForge equipment rental marketplace. It handl
 
 ## Tech stack
 
-Node.js, Express 5, MongoDB (official driver), JWT, Stripe, dotenv, cors, cookie-parser, node-cron. ES modules throughout.
+Node.js, Express 5, MongoDB (official driver), JWT, Stripe, dotenv, cors, cookie-parser. ES modules throughout.
 
 ## Project structure
 
@@ -200,11 +200,15 @@ Production:
 
 ## Deployment
 
-1. Deploy to Render/Railway/Fly.io with Node 20+.
-2. Set every environment variable listed above; use `NODE_ENV=production`.
-3. Set `CLIENT_URL` to the deployed front-end origin (comma-separate multiple origins).
-4. Configure the Stripe webhook and restart.
-5. Confirm `GET /health` responds and the front end can reach the API without CORS errors.
+The repo ships ready-made configs: `front-end/vercel.json` for the front end and `backend/render.yaml` for the API (Render Blueprint). Both assume the two folders are separate Git repositories.
+
+### Back end
+
+1. Deploy the Express API (Render, Railway, Fly.io or similar) with Node 20+.
+2. Set `MONGODB_URI`, `DB_NAME`, `JWT_SECRET`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `CLIENT_URL` and `NODE_ENV=production`.
+3. Health check path is `/health`; the service must respond `200` with `{"ok":true,"database":"connected"}` before you wire the front end to it.
+4. Register the production Stripe webhook at `https://<api-domain>/api/payments/webhook`, subscribe to `checkout.session.completed`, then restart so `STRIPE_WEBHOOK_SECRET` is picked up.
+5. Set `CLIENT_URL` to the exact front-end origin(s) **after** Vercel gives you the domain, then redeploy the API. A stale `CLIENT_URL` is the usual cause of browser CORS errors in production.
 
 ## Security notes
 

@@ -16,6 +16,11 @@ import { connectDB, getDB } from "./config/db.js";
 
 const app = express();
 
+// Render/Railway/Fly and most reverse proxies terminate TLS and forward the
+// client IP in X-Forwarded-For. Trusting the proxy keeps logged IPs and secure
+// cookie decisions correct in production.
+app.set("trust proxy", 1);
+
 const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:3000")
   .split(",")
   .map((origin) => origin.trim())
