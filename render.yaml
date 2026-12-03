@@ -1,10 +1,14 @@
+# Render Blueprint for the RentForge API.
+#
+# Deploy from this repository (backend) with "New +" → "Blueprint".
+# Free instances sleep after inactivity, so the first request after a pause can
+# take ~30s and may surface as a gateway timeout. Use an always-on plan for a
+# demo URL that must respond instantly.
 services:
   - type: web
     name: rentforge-api
     runtime: node
-    plan: free
     region: oregon
-    rootDir: backend
     buildCommand: npm ci
     startCommand: npm start
     healthCheckPath: /health

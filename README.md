@@ -42,7 +42,7 @@ src/
 
 ### 1. Prerequisites
 
-- Node.js 20+
+- Node.js 20.19+ (the MongoDB driver's minimum)
 - MongoDB (Atlas or local)
 - Stripe test account (for paid bookings)
 
@@ -204,7 +204,7 @@ The repo ships ready-made configs: `front-end/vercel.json` for the front end and
 
 ### Back end
 
-1. Deploy the Express API (Render, Railway, Fly.io or similar) with Node 20+.
+1. Deploy the Express API (Render, Railway, Fly.io or similar) with Node 20.19+. `render.yaml` in this repo pins the runtime and health check.
 2. Set `MONGODB_URI`, `DB_NAME`, `JWT_SECRET`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `CLIENT_URL` and `NODE_ENV=production`.
 3. Health check path is `/health`; the service must respond `200` with `{"ok":true,"database":"connected"}` before you wire the front end to it.
 4. Register the production Stripe webhook at `https://<api-domain>/api/payments/webhook`, subscribe to `checkout.session.completed`, then restart so `STRIPE_WEBHOOK_SECRET` is picked up.
