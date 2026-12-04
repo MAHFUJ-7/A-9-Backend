@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildEquipmentQuery, buildSort } from "../src/utils/equipmentQuery.js";
+import { buildEquipmentQuery, buildSort } from "../index.js";
 
 test("buildEquipmentQuery returns an empty filter for no query", () => {
   assert.deepEqual(buildEquipmentQuery(), {});

@@ -23,20 +23,27 @@ Node.js, Express 5, MongoDB (official driver), JWT, Stripe, dotenv, cors, cookie
 
 ## Project structure
 
+A single `index.js` holds the whole API, matching the flat layout used in Assignment 8's `Server-Side` folder: config, helpers, middlewares, every route and the boot sequence live in one file, top to bottom.
+
 ```
-index.js                     server bootstrap + graceful connection
-src/
-├─ app.js                    express app, CORS, webhook ordering, route mounts
-├─ config/db.js              Mongo client, indexes and collection accessors
-├─ middlewares/
-│  ├─ verifyToken.js         JWT verification + DB-backed user lookup
-│  ├─ verifyRole.js          verifyRole, verifyRenter, verifyOwner, verifyAdmin
-│  ├─ optionalToken.js       optional auth for public/owner-aware reads
-│  └─ error.js               notFound + errorHandler
-├─ routes/                   auth, users, equipment, bookings, favorites,
-│                            payments, reviews, analytics
-└─ utils/                    asyncHandler, objectId, serialize, equipmentQuery, finalizePaidSession
+index.js                everything, in this order:
+  1. imports + dotenv + app/CORS/JSON setup
+  2. webhook route (before express.json, needs the raw body)
+  3. connectToMongoDB() + indexes + col()
+  4. helpers: asyncHandler, escapeRegex, toObjectId, serializeDoc,
+     buildEquipmentQuery, buildSort, buildUserQuery, getStripe,
+     rentalUnits, finalizePaidSession
+  5. middlewares: requestLogger, verifyToken, optionalToken,
+     verifyRole / verifyRenter / verifyOwner / verifyAdmin,
+     notFound, errorHandler
+  6. health:  GET /  and  GET /health
+  7. routes:  /api/auth, /api/users, /api/equipment, /api/favorites,
+              /api/bookings, /api/payments, /api/reviews, /api/analytics
+  8. startServer() + app.listen + SIGINT/SIGTERM shutdown
+test/                   node:test suites for the helpers and route table
 ```
+
+`startServer()` only runs when `index.js` is executed directly, so the test files can import the helpers without opening a port or requiring a live database.
 
 ## Local setup
 

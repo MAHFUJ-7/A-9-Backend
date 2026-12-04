@@ -1,9 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ObjectId } from "mongodb";
-import { toObjectId } from "../src/utils/objectId.js";
-import { serializeDoc } from "../src/utils/serialize.js";
-import { asyncHandler } from "../src/utils/asyncHandler.js";
+import { toObjectId, serializeDoc, asyncHandler, rentalUnits } from "../index.js";
 
 test("toObjectId accepts a valid 24-character id", () => {
   const id = new ObjectId();
@@ -62,4 +60,20 @@ test("asyncHandler does not call next after a successful handler", async () => {
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(res.ok, true);
   assert.equal(called, false);
+});
+
+test("rentalUnits counts whole days for daily rentals", () => {
+  assert.equal(rentalUnits("2026-01-01", "2026-01-04", "daily"), 3);
+});
+
+test("rentalUnits rounds weekly and monthly rentals up", () => {
+  assert.equal(rentalUnits("2026-01-01", "2026-01-08", "weekly"), 1);
+  assert.equal(rentalUnits("2026-01-01", "2026-01-15", "weekly"), 2);
+  assert.equal(rentalUnits("2026-01-01", "2026-01-31", "monthly"), 1);
+  assert.equal(rentalUnits("2026-01-01", "2026-03-05", "monthly"), 3);
+});
+
+test("rentalUnits returns zero for a non-positive range", () => {
+  assert.equal(rentalUnits("2026-01-04", "2026-01-01", "daily"), 0);
+  assert.equal(rentalUnits("2026-01-01", "2026-01-01", "daily"), 0);
 });

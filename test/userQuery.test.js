@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildUserQuery } from "../src/utils/userQuery.js";
-import { escapeRegex } from "../src/utils/escapeRegex.js";
+import { buildUserQuery, escapeRegex } from "../index.js";
 
 test("buildUserQuery returns an empty filter for no query", () => {
   assert.deepEqual(buildUserQuery(), {});
