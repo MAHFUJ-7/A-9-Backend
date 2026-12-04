@@ -2,9 +2,15 @@
 
 Express 5 + MongoDB API for the RentForge equipment rental marketplace. It handles users and roles, equipment listings and moderation, bookings, favorites, reviews, analytics, Stripe Checkout and payment reconciliation.
 
-**Live API:** _add the production URL after deployment_  
-**Front end repository:** _add the front-end GitHub URL after deployment_  
-**Health check:** `GET /health`
+## Submission links
+
+| Item | URL |
+| --- | --- |
+| Live API | _add the deployed Express URL, e.g. `https://rentforge-api.onrender.com`_ |
+| Front-end repository | _add the front-end GitHub URL_ |
+| Health check | `GET /health` |
+
+> Replace the two URLs above before submitting.
 
 ## Highlights
 
