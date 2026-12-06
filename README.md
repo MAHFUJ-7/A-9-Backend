@@ -62,9 +62,7 @@ index.js                everything, in this order:
 
 ### 2. Configure environment
 
-```bash
-cp .env.example .env
-```
+Create a `.env` file in the project root and fill in the keys below — `.env` is gitignored, so it never leaves your machine.
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
@@ -95,7 +93,7 @@ Seed demo content from the front-end repository (`npm run seed`) so both apps sh
 - Set `CLIENT_URL` to the exact deployed front-end origin(s), e.g. `https://rentforge.vercel.app`. Multiple origins can be comma-separated. Requests without an origin (server-to-server, health checks, Stripe webhooks) are allowed.
 - Browser requests from an origin that is **not** listed receive no CORS headers, so the browser blocks them while the API still answers normally (no 500s, no log noise).
 - The Stripe webhook is mounted **before** `express.json()` so the raw body is preserved for signature verification.
-- Never commit `.env`. `.env.example` documents every key.
+- Never commit `.env` — it is gitignored and holds every credential.
 
 ## API reference
 
