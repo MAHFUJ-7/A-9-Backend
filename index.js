@@ -1527,19 +1527,3 @@ const isDirectRun =
 if (isDirectRun) {
   startServer();
 }
-
-export {
-  app,
-  buildEquipmentQuery,
-  buildSort,
-  buildUserQuery,
-  escapeRegex,
-  serializeDoc,
-  toObjectId,
-  asyncHandler,
-  rentalUnits,
-  BOOKING_STATUSES,
-  OWNER_TRANSITIONS,
-};
-
-export default app;

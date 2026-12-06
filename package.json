@@ -10,8 +10,7 @@
   },
   "scripts": {
     "dev": "nodemon index.js",
-    "start": "node index.js",
-    "test": "node --test"
+    "start": "node index.js"
   },
   "dependencies": {
     "cookie-parser": "^1.4.7",

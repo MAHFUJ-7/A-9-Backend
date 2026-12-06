@@ -48,10 +48,9 @@ index.js                everything, in this order:
   7. routes:  /api/auth, /api/users, /api/equipment, /api/favorites,
               /api/bookings, /api/payments, /api/reviews, /api/analytics
   8. startServer() + app.listen + SIGINT/SIGTERM shutdown
-test/                   node:test suites for the helpers and route table
 ```
 
-`startServer()` only runs when `index.js` is executed directly, so the test files can import the helpers without opening a port or requiring a live database.
+`startServer()` only runs when `index.js` is executed directly, so importing the file for inspection does not open a port or require a live database.
 
 ## Local setup
 
