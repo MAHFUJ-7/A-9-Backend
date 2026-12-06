@@ -6,13 +6,11 @@ Express 5 + MongoDB API for the RentForge equipment rental marketplace. It handl
 
 | Item | URL |
 | --- | --- |
-| Live API | _pending — add the deployed Express URL once the service is live_ |
+| Live API | https://a-9-backend.onrender.com |
 | Front-end site | https://a-9-frontend.onrender.com/ |
 | Front-end repository | https://github.com/MAHFUJ-7/A-9-Frontend |
 | Backend repository | https://github.com/MAHFUJ-7/A-9-Backend |
-| Health check | `GET /health` |
-
-> The deployed API URL is the only value still missing — add it after the Render web service is created.
+| Health check | https://a-9-backend.onrender.com/health |
 
 ## Highlights
 
@@ -58,7 +56,7 @@ index.js                everything, in this order:
 
 - Node.js 20.19+ (the MongoDB driver's minimum)
 - MongoDB (Atlas or local)
-- Stripe test account (for paid bookings)
+- Stripe test account (optional — bookings fall back to a built-in sandbox without a key)
 
 ### 2. Configure environment
 
@@ -75,7 +73,7 @@ Create a `.env` file in the project root and fill in the keys below — `.env` i
 | `CLIENT_URL` | yes | Comma-separated allowed front-end origins |
 | `NODE_ENV` | no | `development` or `production` |
 
-\* Required for the payment flow. Browsing, favorites and booking management work without Stripe.
+\* Required for real card payments. Without `STRIPE_SECRET_KEY` the checkout endpoint returns the built-in sandbox flow instead of failing, so bookings can still be created, paid and confirmed end-to-end. Set the key to switch to Stripe Checkout automatically; the sandbox endpoint then refuses to run.
 
 ### 3. Run
 
@@ -160,11 +158,14 @@ Cancelling an unpaid booking restores stock; paid cancellations restore stock on
 
 | Method | Path | Access | Description |
 | --- | --- | --- | --- |
-| POST | `/api/payments/create-checkout-session` | customer | Create Stripe Checkout for a booking |
-| POST | `/api/payments/confirm` | customer | Confirm a session after redirect |
+| POST | `/api/payments/create-checkout-session` | customer | Create a booking and start Stripe Checkout (or the sandbox fallback) |
+| POST | `/api/payments/confirm` | customer | Confirm a Stripe session after redirect |
+| POST | `/api/payments/sandbox-confirm` | customer | Record a sandbox payment when no Stripe key is configured |
 | POST | `/api/payments/webhook` | Stripe signature | `checkout.session.completed` reconciliation |
 
-The checkout success URL is `/payment/success?session_id={CHECKOUT_SESSION_ID}&booking_id=<id>`; the cancel URL returns to the equipment page. Totals are computed on the server from the equipment rate and rental units. A shared `finalizePaidSession` helper ensures a booking is paid and stock decremented only once, even if both the success page and webhook fire.
+The checkout success URL is `/payment/success?session_id={CHECKOUT_SESSION_ID}&booking_id=<id>`; the cancel URL returns to the equipment page. Totals are computed on the server from the equipment rate and rental units. A shared `settlePaidBooking` helper marks the booking paid, writes the `payments` record and decrements stock exactly once — whether the payment came from Stripe or the sandbox. `paymentProvider` records which path was used (`stripe` or `sandbox`).
+
+When `STRIPE_SECRET_KEY` is empty, `create-checkout-session` responds with `{ "sandbox": true, "url": "<front-end>/payment/sandbox?booking_id=<id>" }`. The sandbox page confirms through `POST /api/payments/sandbox-confirm`. This keeps the full booking flow demonstrable on free deployments without Stripe credentials; configure real keys for card payments.
 
 ### Reviews
 
@@ -212,15 +213,15 @@ Production:
 
 ## Deployment
 
-The repo ships ready-made configs: `front-end/vercel.json` for the front end and `backend/render.yaml` for the API (Render Blueprint). Both assume the two folders are separate Git repositories.
+The repo ships ready-made configs: `front-end/render.yaml` for the front end and `backend/render.yaml` for the API (Render Blueprints). Both assume the two folders are separate Git repositories.
 
 ### Back end
 
 1. Deploy the Express API (Render, Railway, Fly.io or similar) with Node 20.19+. `render.yaml` in this repo pins the runtime and health check.
-2. Set `MONGODB_URI`, `DB_NAME`, `JWT_SECRET`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `CLIENT_URL` and `NODE_ENV=production`.
+2. Set `MONGODB_URI`, `DB_NAME`, `JWT_SECRET`, `CLIENT_URL` and `NODE_ENV=production`. Add `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` for card payments; without them the sandbox checkout keeps the booking flow working.
 3. Health check path is `/health`; the service must respond `200` with `{"ok":true,"database":"connected"}` before you wire the front end to it.
 4. Register the production Stripe webhook at `https://<api-domain>/api/payments/webhook`, subscribe to `checkout.session.completed`, then restart so `STRIPE_WEBHOOK_SECRET` is picked up.
-5. Set `CLIENT_URL` to the exact front-end origin(s) **after** Vercel gives you the domain, then redeploy the API. A stale `CLIENT_URL` is the usual cause of browser CORS errors in production.
+5. Set `CLIENT_URL` to the exact front-end origin(s) **after** Render gives you the domain, then redeploy the API. A stale `CLIENT_URL` is the usual cause of browser CORS errors in production.
 
 ## Security notes
 

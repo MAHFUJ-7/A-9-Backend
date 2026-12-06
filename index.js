@@ -198,6 +198,11 @@ function getStripe() {
   return new Stripe(key);
 }
 
+function getStripeOrNull() {
+  const key = process.env.STRIPE_SECRET_KEY;
+  return key ? new Stripe(key) : null;
+}
+
 function daysBetween(start, end) {
   const s = new Date(start);
   const e = new Date(end);
@@ -213,33 +218,24 @@ function rentalUnits(start, end, rentalType) {
   return days;
 }
 
-async function finalizePaidSession(session) {
-  if (!session?.id || session.payment_status !== 'paid') {
-    return { ok: false, reason: 'Payment is not completed' };
-  }
-
-  const oid = toObjectId(session.metadata?.bookingId);
-  if (!oid) return { ok: false, reason: 'Invalid booking reference' };
-
+async function settlePaidBooking(booking, { sessionId, paymentIntentId, provider }) {
   const bookings = col('bookings');
   const payments = col('payments');
   const equipment = col('equipment');
-
-  const booking = await bookings.findOne({ _id: oid });
-  if (!booking) return { ok: false, reason: 'Booking not found' };
 
   if (booking.paymentStatus === 'paid') {
     return { ok: true, booking: serializeDoc(booking), alreadyProcessed: true };
   }
 
   const updated = await bookings.findOneAndUpdate(
-    { _id: oid, paymentStatus: { $ne: 'paid' } },
+    { _id: booking._id, paymentStatus: { $ne: 'paid' } },
     {
       $set: {
         paymentStatus: 'paid',
         bookingStatus: 'confirmed',
-        stripeSessionId: session.id,
-        stripePaymentIntentId: session.payment_intent || null,
+        stripeSessionId: sessionId,
+        stripePaymentIntentId: paymentIntentId || null,
+        paymentProvider: provider,
         paidAt: new Date(),
         updatedAt: new Date(),
       },
@@ -248,17 +244,18 @@ async function finalizePaidSession(session) {
   );
 
   if (!updated) {
-    const existing = await bookings.findOne({ _id: oid });
+    const existing = await bookings.findOne({ _id: booking._id });
     return { ok: true, booking: serializeDoc(existing), alreadyProcessed: true };
   }
 
   await payments.updateOne(
-    { stripeSessionId: session.id },
+    { stripeSessionId: sessionId },
     {
       $set: {
-        bookingId: oid.toString(),
-        stripeSessionId: session.id,
-        stripePaymentIntentId: session.payment_intent || null,
+        bookingId: updated._id.toString(),
+        stripeSessionId: sessionId,
+        stripePaymentIntentId: paymentIntentId || null,
+        provider,
         customerEmail: updated.customerEmail,
         ownerEmail: updated.ownerEmail,
         equipmentId: updated.equipmentId,
@@ -280,6 +277,24 @@ async function finalizePaidSession(session) {
   );
 
   return { ok: true, booking: serializeDoc(updated) };
+}
+
+async function finalizePaidSession(session) {
+  if (!session?.id || session.payment_status !== 'paid') {
+    return { ok: false, reason: 'Payment is not completed' };
+  }
+
+  const oid = toObjectId(session.metadata?.bookingId);
+  if (!oid) return { ok: false, reason: 'Invalid booking reference' };
+
+  const booking = await col('bookings').findOne({ _id: oid });
+  if (!booking) return { ok: false, reason: 'Booking not found' };
+
+  return settlePaidBooking(booking, {
+    sessionId: session.id,
+    paymentIntentId: session.payment_intent,
+    provider: 'stripe',
+  });
 }
 
 
@@ -1070,7 +1085,7 @@ app.post(
       return res.status(400).json({ message: 'End date must be after start date' });
     }
 
-    const stripe = getStripe();
+    const stripe = getStripeOrNull();
 
     const totalAmount = Number((item.price * units * qty).toFixed(2));
     if (totalAmount <= 0) {
@@ -1108,6 +1123,20 @@ app.post(
     const bookingId = insert.insertedId.toString();
 
     const clientUrl = CLIENT_URLS[0] || 'http://localhost:3000';
+
+    if (!stripe) {
+      await bookings.updateOne(
+        { _id: insert.insertedId },
+        { $set: { paymentProvider: 'sandbox', updatedAt: new Date() } },
+      );
+      return res.json({
+        url: `${clientUrl}/payment/sandbox?booking_id=${bookingId}`,
+        sessionId: null,
+        bookingId,
+        sandbox: true,
+      });
+    }
+
     const session = await stripe.checkout.sessions.create({
       mode: 'payment',
       payment_method_types: ['card'],
@@ -1169,6 +1198,37 @@ app.post(
     }
 
     const result = await finalizePaidSession(session);
+    if (!result.ok) return res.status(400).json({ message: result.reason });
+    res.json(result);
+  }),
+);
+
+app.post(
+  '/api/payments/sandbox-confirm',
+  verifyToken,
+  asyncHandler(async (req, res) => {
+    if (process.env.STRIPE_SECRET_KEY) {
+      return res
+        .status(409)
+        .json({ message: 'Stripe is configured on this server. Use the Stripe checkout flow.' });
+    }
+
+    const oid = toObjectId(req.body?.bookingId);
+    if (!oid) return res.status(400).json({ message: 'Invalid booking id' });
+
+    const booking = await col('bookings').findOne({ _id: oid });
+    if (!booking) return res.status(404).json({ message: 'Booking not found' });
+
+    const isCustomer = booking.customerEmail === req.user.email.toLowerCase();
+    if (!isCustomer && req.user.role !== 'admin') {
+      return res.status(403).json({ message: 'Forbidden' });
+    }
+
+    const result = await settlePaidBooking(booking, {
+      sessionId: `sandbox_${booking._id.toString()}`,
+      paymentIntentId: null,
+      provider: 'sandbox',
+    });
     if (!result.ok) return res.status(400).json({ message: result.reason });
     res.json(result);
   }),

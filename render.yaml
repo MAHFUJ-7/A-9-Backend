@@ -1,32 +1,36 @@
-# Render Blueprint for the RentForge API.
+# Render Blueprint for the RentForge API (Express + MongoDB).
 #
-# Deploy from this repository (backend) with "New +" → "Blueprint".
+# Deploy from this repository with "New +" -> "Blueprint".
 # Free instances sleep after inactivity, so the first request after a pause can
-# take ~30s and may surface as a gateway timeout. Use an always-on plan for a
-# demo URL that must respond instantly.
+# take ~30s and may surface as a gateway timeout.
 services:
   - type: web
-    name: rentforge-api
+    name: a-9-backend
     runtime: node
     region: oregon
+    plan: free
     buildCommand: npm ci
     startCommand: npm start
     healthCheckPath: /health
     envVars:
+      - key: NODE_VERSION
+        value: "22"
       - key: NODE_ENV
         value: production
       - key: MONGODB_URI
-        sync: false
+        sync: false # Atlas SRV string. 127.0.0.1 cannot work on Render.
       - key: DB_NAME
         value: equipment-rental
       - key: JWT_SECRET
-        sync: false
+        sync: false # MUST be byte-identical to the front-end's JWT_SECRET
       - key: JWT_ISSUER
         value: rentforge:auth
       - key: JWT_AUDIENCE
         value: rentforge:api
+      # First entry builds Stripe success/cancel redirects, so the live site
+      # must come first; localhost entries only matter in development.
       - key: CLIENT_URL
-        sync: false
+        value: https://a-9-frontend.onrender.com,http://localhost:3000,http://localhost:3100
       - key: STRIPE_SECRET_KEY
         sync: false
       - key: STRIPE_WEBHOOK_SECRET
