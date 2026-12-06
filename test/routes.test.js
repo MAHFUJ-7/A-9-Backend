@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import app from "../index.js";
 
-/** The whole API lives in index.js, so slice between two route markers. */
 const source = readFileSync(new URL("../index.js", import.meta.url), "utf8");
 
 function routeBlock(startMarker, endMarker) {
@@ -13,7 +12,6 @@ function routeBlock(startMarker, endMarker) {
   return source.slice(start, end === -1 ? source.length : end);
 }
 
-/** Collects the registered "METHOD /path" pairs from Express' router stack. */
 function registeredRoutes() {
   const router = app.router ?? app._router;
   const routes = [];

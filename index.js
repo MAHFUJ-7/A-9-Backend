@@ -18,17 +18,11 @@ const CLIENT_URLS = (process.env.CLIENT_URL || 'http://localhost:3000')
 
 const app = express();
 
-// Render/Railway/Fly and most reverse proxies terminate TLS and forward the
-// client IP in X-Forwarded-For. Trusting the proxy keeps logged IPs correct in
-// production.
 app.set('trust proxy', 1);
 
 app.use(
   cors({
     origin(origin, callback) {
-      // Same-origin, server-to-server and webhook calls arrive without an
-      // Origin header, so they are always allowed. Unknown browser origins get
-      // no CORS headers (the browser blocks the response) instead of a 500.
       if (!origin || CLIENT_URLS.includes(origin)) {
         return callback(null, true);
       }
@@ -40,15 +34,10 @@ app.use(
 
 app.use(requestLogger);
 
-// Stripe signs the raw request body, so this route must be registered before
-// express.json() parses it.
 app.post('/api/payments/webhook', express.raw({ type: 'application/json' }), stripeWebhook);
 
 app.use(express.json({ limit: '2mb' }));
 
-/* -------------------------------------------------------------------------- */
-/*                                  Database                                  */
-/* -------------------------------------------------------------------------- */
 
 const client = new MongoClient(process.env.MONGODB_URI || 'mongodb://localhost:27017', {
   serverSelectionTimeoutMS: 8000,
@@ -67,16 +56,10 @@ export async function connectToMongoDB() {
   await client.connect();
   const database = client.db(DB_NAME);
 
-  // Better Auth owns the users collection indexes (it creates a unique email
-  // index during setup), so the API must not add a competing index here.
   const favorites = database.collection('favorites');
-  // Earlier builds indexed favorites by `userId` while the API stores
-  // `userEmail`. Drop that index so it cannot block multiple users from saving
-  // the same piece of equipment.
   try {
     await favorites.dropIndex('userId_1_equipmentId_1');
   } catch {
-    // The legacy index does not exist on fresh databases.
   }
   await favorites.createIndex({ userEmail: 1, equipmentId: 1 }, { unique: true });
   await favorites.createIndex({ userEmail: 1, createdAt: -1 });
@@ -102,7 +85,6 @@ export async function connectToMongoDB() {
       .collection('reviews')
       .createIndex({ userEmail: 1, equipmentId: 1 }, { unique: true, sparse: true });
   } catch {
-    // Existing demo data may predate the one-review-per-renter rule.
   }
 
   db = database;
@@ -123,9 +105,6 @@ function col(name) {
   return getDB().collection(name);
 }
 
-/* -------------------------------------------------------------------------- */
-/*                                  Helpers                                   */
-/* -------------------------------------------------------------------------- */
 
 function asyncHandler(fn) {
   return (req, res, next) => {
@@ -133,7 +112,6 @@ function asyncHandler(fn) {
   };
 }
 
-/** Escapes user input before it is used inside a Mongo `$regex`. */
 function escapeRegex(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -157,7 +135,6 @@ const SORT_OPTIONS = {
   name_desc: { name: -1 },
 };
 
-/** Builds the Mongo filter used by the public catalogue and admin lists. */
 function buildEquipmentQuery(query = {}) {
   const filter = {};
   if (query.status) filter.status = query.status;
@@ -192,7 +169,6 @@ function buildSort(sort) {
   return SORT_OPTIONS[sort] || SORT_OPTIONS.newest;
 }
 
-/** Builds the Mongo filter for the admin user list. */
 function buildUserQuery(query = {}) {
   const filter = {};
 
@@ -234,14 +210,9 @@ function rentalUnits(start, end, rentalType) {
   if (days <= 0) return 0;
   if (rentalType === 'weekly') return Math.ceil(days / 7);
   if (rentalType === 'monthly') return Math.ceil(days / 30);
-  return days; // daily
+  return days;
 }
 
-/**
- * Marks a booking as paid exactly once and writes the matching `payments`
- * record. Called from both the success-page confirmation and the Stripe
- * webhook, so the update is guarded against duplicate delivery.
- */
 async function finalizePaidSession(session) {
   if (!session?.id || session.payment_status !== 'paid') {
     return { ok: false, reason: 'Payment is not completed' };
@@ -303,8 +274,6 @@ async function finalizePaidSession(session) {
     { upsert: true },
   );
 
-  // The stock decrement is guarded by quantity so a duplicate webhook delivery
-  // cannot remove units twice.
   await equipment.updateOne(
     { _id: toObjectId(updated.equipmentId), quantity: { $gte: updated.quantity } },
     { $inc: { quantity: -updated.quantity }, $set: { updatedAt: new Date() } },
@@ -313,9 +282,6 @@ async function finalizePaidSession(session) {
   return { ok: true, booking: serializeDoc(updated) };
 }
 
-/* -------------------------------------------------------------------------- */
-/*                                Middlewares                                 */
-/* -------------------------------------------------------------------------- */
 
 function requestLogger(req, res, next) {
   const startedAt = Date.now();
@@ -357,12 +323,6 @@ async function loadUser(email) {
   };
 }
 
-/**
- * Verifies the bearer token issued by the Next.js auth bridge and loads the
- * current user from MongoDB. Reading the role from the database means role
- * changes made by an admin take effect immediately instead of waiting for an
- * existing JWT to expire.
- */
 async function verifyToken(req, res, next) {
   const token = readBearerToken(req);
   if (!token) {
@@ -396,11 +356,6 @@ async function verifyToken(req, res, next) {
   }
 }
 
-/**
- * Best-effort authentication for endpoints that are public but show extra
- * information to signed-in owners/admins (for example an unapproved listing
- * preview). Invalid tokens are ignored instead of failing the request.
- */
 async function optionalToken(req, _res, next) {
   const token = readBearerToken(req);
   if (!token) return next();
@@ -448,9 +403,6 @@ function errorHandler(err, _req, res, _next) {
   });
 }
 
-/* -------------------------------------------------------------------------- */
-/*                                   Health                                   */
-/* -------------------------------------------------------------------------- */
 
 app.get('/', (_req, res) => {
   res.json({ ok: true, message: 'Equipment Rental Platform API' });
@@ -470,9 +422,6 @@ app.get('/health', async (_req, res) => {
   }
 });
 
-/* -------------------------------------------------------------------------- */
-/*                                    Auth                                    */
-/* -------------------------------------------------------------------------- */
 
 app.get(
   '/api/auth/me',
@@ -484,9 +433,6 @@ app.get(
   }),
 );
 
-/* -------------------------------------------------------------------------- */
-/*                                   Users                                    */
-/* -------------------------------------------------------------------------- */
 
 app.get(
   '/api/users/me',
@@ -600,9 +546,6 @@ app.delete(
   }),
 );
 
-/* -------------------------------------------------------------------------- */
-/*                                  Equipment                                 */
-/* -------------------------------------------------------------------------- */
 
 app.get(
   '/api/equipment',
@@ -821,7 +764,6 @@ app.patch(
     if (isAdmin && body.status && ['pending', 'approved', 'rejected'].includes(body.status)) {
       updates.status = body.status;
     }
-    // A rejected listing that the owner edits goes back into the review queue.
     if (!isAdmin && isOwner && existing.status === 'rejected') {
       updates.status = 'pending';
     }
@@ -877,9 +819,6 @@ app.delete(
   }),
 );
 
-/* -------------------------------------------------------------------------- */
-/*                                  Favorites                                 */
-/* -------------------------------------------------------------------------- */
 
 app.get(
   '/api/favorites',
@@ -905,7 +844,6 @@ app.get(
       equipment: byId.get(fav.equipmentId) ? serializeDoc(byId.get(fav.equipmentId)) : null,
     }));
 
-    // Listings deleted by their owner should disappear from favourites too.
     res.json(result.filter((row) => row.equipment));
   }),
 );
@@ -951,9 +889,6 @@ app.delete(
   }),
 );
 
-/* -------------------------------------------------------------------------- */
-/*                                  Bookings                                  */
-/* -------------------------------------------------------------------------- */
 
 const BOOKING_STATUSES = ['pending', 'confirmed', 'completed', 'cancelled'];
 const OWNER_TRANSITIONS = {
@@ -1041,7 +976,6 @@ app.patch(
     const current = booking.bookingStatus || 'pending';
 
     if (role === 'admin') {
-      // Admins can moderate any booking.
     } else if (role === 'owner' && isOwner) {
       const allowed = OWNER_TRANSITIONS[current] || [];
       if (!allowed.includes(status)) {
@@ -1070,8 +1004,6 @@ app.patch(
       { returnDocument: 'after' },
     );
 
-    // A paid booking already decremented stock. Return the units to the pool
-    // when it is cancelled, guarded so repeated cancellations cannot overstock.
     if (status === 'cancelled' && booking.paymentStatus === 'paid' && !booking.stockRestored) {
       const equipmentId = toObjectId(booking.equipmentId);
       if (equipmentId) {
@@ -1101,9 +1033,6 @@ app.delete(
   }),
 );
 
-/* -------------------------------------------------------------------------- */
-/*                                  Payments                                  */
-/* -------------------------------------------------------------------------- */
 
 app.post(
   '/api/payments/create-checkout-session',
@@ -1141,8 +1070,6 @@ app.post(
       return res.status(400).json({ message: 'End date must be after start date' });
     }
 
-    // Validated before touching Stripe so a misconfigured key cannot turn a
-    // user input error into a confusing 500.
     const stripe = getStripe();
 
     const totalAmount = Number((item.price * units * qty).toFixed(2));
@@ -1247,10 +1174,6 @@ app.post(
   }),
 );
 
-/**
- * Stripe webhook. Registered above `express.json()` so the raw body is still
- * available for signature verification.
- */
 async function stripeWebhook(req, res) {
   let event;
   try {
@@ -1284,9 +1207,6 @@ async function stripeWebhook(req, res) {
   }
 }
 
-/* -------------------------------------------------------------------------- */
-/*                                  Reviews                                   */
-/* -------------------------------------------------------------------------- */
 
 app.get(
   '/api/reviews/equipment/:equipmentId',
@@ -1340,8 +1260,6 @@ app.get(
 app.get(
   '/api/reviews',
   asyncHandler(async (_req, res) => {
-    // Read-only: seeding belongs to `npm run seed`. A GET that writes would let
-    // any anonymous visitor mutate the database and would race under load.
     const items = await col('reviews')
       .find({ status: { $ne: 'hidden' } })
       .sort({ createdAt: -1 })
@@ -1414,7 +1332,6 @@ app.post(
       doc.ownerEmail = item.ownerEmail || '';
       doc.bookingId = rented._id.toString();
     } else {
-      // Site-wide feedback still has to come from a verified renter.
       const rentedAnywhere = await col('bookings').findOne({
         customerEmail: req.user.email.toLowerCase(),
         bookingStatus: 'completed',
@@ -1438,9 +1355,6 @@ app.post(
   }),
 );
 
-/* -------------------------------------------------------------------------- */
-/*                                  Analytics                                 */
-/* -------------------------------------------------------------------------- */
 
 app.get(
   '/api/analytics/admin',
@@ -1572,24 +1486,14 @@ app.get(
   }),
 );
 
-/* -------------------------------------------------------------------------- */
-/*                                 Boot & exit                                */
-/* -------------------------------------------------------------------------- */
 
 app.use(notFound);
 app.use(errorHandler);
 
-/**
- * Only start listening when this file is executed directly. Keeping the boot
- * behind this check means the unit tests can import the helpers below without
- * opening a port or requiring a live database.
- */
 export async function startServer() {
   try {
     await connectToMongoDB();
   } catch (error) {
-    // The server still starts so `/health` can report the database as
-    // unavailable instead of the platform seeing a crashed process.
     console.error('Initial MongoDB connection failed:', error.message);
   }
 

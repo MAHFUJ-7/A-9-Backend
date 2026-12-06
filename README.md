@@ -6,11 +6,13 @@ Express 5 + MongoDB API for the RentForge equipment rental marketplace. It handl
 
 | Item | URL |
 | --- | --- |
-| Live API | _add the deployed Express URL, e.g. `https://rentforge-api.onrender.com`_ |
-| Front-end repository | _add the front-end GitHub URL_ |
+| Live API | _pending — add the deployed Express URL once the service is live_ |
+| Front-end site | https://a-9-frontend.onrender.com/ |
+| Front-end repository | https://github.com/MAHFUJ-7/A-9-Frontend |
+| Backend repository | https://github.com/MAHFUJ-7/A-9-Backend |
 | Health check | `GET /health` |
 
-> Replace the two URLs above before submitting.
+> The deployed API URL is the only value still missing — add it after the Render web service is created.
 
 ## Highlights
 
